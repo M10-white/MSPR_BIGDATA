@@ -1,9 +1,15 @@
 import os
 import pandas as pd
 
-BASE_DIR = os.path.dirname(os.path.dirname(__file__))
+BASE_DIR = os.path.dirname(
+    os.path.dirname(
+        os.path.dirname(
+            os.path.dirname(__file__)
+        )
+    )
+)
 
-RAW_DIR = os.path.join(BASE_DIR, "data", "raw")
+EXTRACTION_DIR = os.path.join(BASE_DIR, "etl", "extraction")
 FILTERED_DIR = os.path.join(BASE_DIR, "data", "filtered")
 
 CANDIDATE_CODE_COLS = [
@@ -12,13 +18,20 @@ CANDIDATE_CODE_COLS = [
     "CODGEO",
     "codgeo",
     "code_commune",
-    "depcom"
+    "depcom",
+    "DEPCOM",
+    "GEO"
 ]
 
 MARSEILLE_PREFIX = "132"
 
+IGNORE_FILES = [
+    "elections_legislatives_2024_tour1_marseille.csv",
+    "elections_legislatives_2024_tour2_marseille.csv"
+]
 
 def detect_code_column(df: pd.DataFrame) -> str | None:
+    """Trouve automatiquement la colonne contenant le code géographique."""
     for col in df.columns:
         if col in CANDIDATE_CODE_COLS:
             return col
@@ -29,22 +42,33 @@ def filter_file_for_marseille(csv_path: str):
     filename = os.path.basename(csv_path)
     print(f"\n[filter] Traitement : {filename}")
 
-    try:
-        df = pd.read_csv(csv_path)
-    except Exception:
+    if filename in IGNORE_FILES:
+        print("  ℹ️  Fichier élections détecté → COPIE sans filtre (normal).")
         df = pd.read_csv(csv_path, sep=";")
+        out_path = os.path.join(FILTERED_DIR, filename)
+        df.to_csv(out_path, index=False)
+        print(f"  ✅ Copié dans : {out_path}")
+        return
+
+    try:
+        df = pd.read_csv(csv_path, sep=";", low_memory=False)
+    except Exception:
+        df = pd.read_csv(csv_path, low_memory=False)
 
     print(f"  - lignes avant filtre : {len(df)}")
 
     code_col = detect_code_column(df)
 
     if not code_col:
-        print(f"  ⚠️  Aucune colonne de code territoire détectée → fichier COPIÉ sans filtre.")
+        print("  ⚠️  Aucune colonne géographique détectée → COPIE sans filtre.")
         out_path = os.path.join(FILTERED_DIR, filename)
         df.to_csv(out_path, index=False)
         return
 
+    print(f"  ✔️ Colonne géographique détectée : {code_col}")
+
     df[code_col] = df[code_col].astype(str)
+
     df_mrs = df[df[code_col].str.startswith(MARSEILLE_PREFIX)].copy()
 
     print(f"  - lignes après filtre Marseille : {len(df_mrs)}")
@@ -56,21 +80,17 @@ def filter_file_for_marseille(csv_path: str):
 
 
 def run_filter_marseille():
-    print("\n===== FILTRAGE GENERIQUE MARSEILLE =====\n")
+    print("\n===== FILTRAGE GENERIQUE MARSEILLE (ROBUSTE) =====\n")
 
     os.makedirs(FILTERED_DIR, exist_ok=True)
 
     csv_files = [
-        f for f in os.listdir(RAW_DIR)
+        f for f in os.listdir(EXTRACTION_DIR)
         if f.lower().endswith(".csv")
     ]
 
-    if not csv_files:
-        print("❌ Aucun CSV trouvé dans data/raw/")
-        return
-
     for csv_file in csv_files:
-        full_path = os.path.join(RAW_DIR, csv_file)
+        full_path = os.path.join(EXTRACTION_DIR, csv_file)
         filter_file_for_marseille(full_path)
 
     print("\n===== FILTRAGE TERMINÉ =====")
